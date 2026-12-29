@@ -247,6 +247,7 @@ var PlotPane = (props) => {
   const userCameras = useRef({});
   const redrawn = useRef(Promise.resolve(true));
   const pendingOperations = useRef(new Set());
+  const fadedLines = useRef(new Map());
   const plotGeneration = useRef(0);
 
   const trackOperation = (operation) => {
@@ -562,6 +563,15 @@ var PlotPane = (props) => {
     if (!content || !content.data) return;
     var data = content.data;
 
+    // give the lines faded by the last draw their own opacity back, unless it
+    // was changed since then
+    fadedLines.current.forEach(({ own, faded }, d) => {
+      if (d.opacity !== faded) return;
+      if (own === undefined) delete d.opacity;
+      else d.opacity = own;
+    });
+    fadedLines.current.clear();
+
     // add smoothed line plots for existing line plots
     var smooth_data = [];
     if (smoothWidgetActive) {
@@ -575,11 +585,7 @@ var PlotPane = (props) => {
         smooth_d.showlegend = false;
 
         // turn off smoothing for smoothvalue of 3 or too small arrays
-        if (windowSize < 5 || drawn.length <= 5) {
-          d.opacity = 1.0;
-
-          return smooth_d;
-        }
+        if (windowSize < 5 || drawn.length <= 5) return smooth_d;
 
         // savitzky golay requires the window size to be ≥ 5
         windowSize = Math.max(windowSize, 5);
@@ -601,8 +607,9 @@ var PlotPane = (props) => {
         });
 
         // adapt color & transparency
-        d.opacity = 0.35;
-        smooth_d.opacity = 1.0;
+        const own = d.opacity;
+        d.opacity = 0.35 * (own ?? 1);
+        fadedLines.current.set(d, { own, faded: d.opacity });
         if (smooth_d.marker?.line) smooth_d.marker.line.color = 0;
 
         return smooth_d;
@@ -615,10 +622,7 @@ var PlotPane = (props) => {
         let num_to_fill = 10 - (data.length % 10);
         for (let i = 0; i < num_to_fill; i++) data.push({});
       }
-    } else
-      content.data.filter(isLinePlot).map((d) => {
-        d.opacity = 1.0;
-      });
+    }
 
     // required for Plotly.react to register the update
     const layout = content.layout || (content.layout = {});

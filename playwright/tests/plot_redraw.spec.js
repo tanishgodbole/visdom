@@ -305,6 +305,48 @@ test('a 2D mesh keeps its opacity and offers no smoothing', async ({
   await expect(page.locator('button[title="smooth lines"]')).toHaveCount(0);
 });
 
+test('a line keeps the opacity set by the script', async ({
+  page,
+  request,
+}) => {
+  const eid = 'line-opacity-' + Date.now();
+  const x = [...Array(12).keys()];
+  const line = (name, props) => {
+    return { type: 'scatter', mode: 'lines', name, x, y: x, ...props };
+  };
+  const response = await request.post('/events', {
+    data: {
+      eid,
+      win: 'lines',
+      opts: {},
+      layout: {},
+      data: [line('faint', { opacity: 0.2 }), line('plain')],
+    },
+  });
+  expect(response.ok()).toBeTruthy();
+  await page.goto('/env/' + eid);
+  // unused traces pad the data while smoothing, they have no name
+  const drawn = () =>
+    page
+      .locator(plotSelector)
+      .evaluate((el) =>
+        (el._fullData || [])
+          .filter((trace) => trace.x)
+          .map((trace) => Number(trace.opacity.toFixed(3)))
+      );
+  await expect.poll(drawn).toEqual([0.2, 1]);
+
+  // the smoothed copies take over the opacity, the original lines are faded
+  await openSmoothing(page, '20');
+  await expect.poll(drawn).toEqual([0.07, 0.35, 0.2, 1]);
+  await page.locator('.widget input[type="range"]').fill('40');
+  await page.waitForTimeout(500);
+  await expect.poll(drawn).toEqual([0.07, 0.35, 0.2, 1]);
+
+  await page.locator('.layout .window button[title="smooth lines"]').click();
+  await expect.poll(drawn).toEqual([0.2, 1]);
+});
+
 test('smoothing leaves the gaps in a line empty', async ({ page, request }) => {
   const eid = 'smooth-gaps-' + Date.now();
   const steps = [...Array(12).keys()];
